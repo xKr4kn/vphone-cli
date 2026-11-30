@@ -326,7 +326,18 @@ extension KernelCustomFirmwarePatcher {
         // Stage the callee's stack arguments: AAPCS passes arg9/arg10 at
         // [sp]/[sp+8]. Without this they alias the cave's saved x21/x22.
         code.append(0xA900_7FFF)  // stp xzr, xzr, [sp]
+        // Disable preemption: thread->machine.preemption_count at +0x1a0;
+        // lck_rw panics if a non-sleepable RW lock is taken with it at 0.
+        code.append(0xD538_D089)  // mrs x9, tpidr_el1
+        code.append(0xB941_A12A)  // ldr w10, [x9, #0x1a0]
+        code.append(0x1100_054A)  // add w10, w10, #1
+        code.append(0xB901_A12A)  // str w10, [x9, #0x1a0]
         code.append(0xD63F_0200)  // blr x16
+        // Re-enable preemption.
+        code.append(0xD538_D089)  // mrs x9, tpidr_el1
+        code.append(0xB941_A12A)  // ldr w10, [x9, #0x1a0]
+        code.append(0x5100_054A)  // sub w10, w10, #1
+        code.append(0xB901_A12A)  // str w10, [x9, #0x1a0]
         code.append(0xF900_02A0)  // str x0, [x21]
         code.append(0x5280_0013)  // movz w19, #0
         code.append(0x2A13_03E0)  // mov w0, w19
