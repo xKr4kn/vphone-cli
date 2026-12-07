@@ -200,6 +200,15 @@ class VPhoneScreenRecorder {
         return cgImage
     }
 
+    /// Headless launches have no view, but the VM's graphics device still owns
+    /// the same display the guest renders into.
+    func captureStillImage(from display: VZGraphicsDisplay) async throws -> CGImage {
+        guard let cgImage = await takeGraphicsScreenshot(from: display) else {
+            throw CaptureError.captureFailed
+        }
+        return cgImage
+    }
+
     private func appendFrame(from adaptor: AVAssetWriterInputPixelBufferAdaptor, cgImage: CGImage) {
         guard let input = videoInput, input.isReadyForMoreMediaData else { return }
         guard let pool = adaptor.pixelBufferPool else { return }

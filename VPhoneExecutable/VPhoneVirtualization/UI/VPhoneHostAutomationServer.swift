@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
 import ImageIO
-import Virtualization
 import VPhoneCoreKit
+import Virtualization
 
 // MARK: - Host Control Socket
 
@@ -188,8 +188,8 @@ class VPhoneHostAutomationServer {
 
     private func respond(to line: String) async -> Data {
         guard let data = line.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = json["t"] as? String
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let type = json["t"] as? String
         else {
             return Self.reply(ok: false, error: "invalid JSON")
         }
@@ -207,11 +207,13 @@ class VPhoneHostAutomationServer {
 
             case "screenshot":
                 let image = try await automationScreenshot()
-                let url = if let outputPath = json["path"] as? String {
-                    try screenRecorder.saveScreenshot(jpegData: image, to: URL(fileURLWithPath: outputPath))
-                } else {
-                    try screenRecorder.saveScreenshot(jpegData: image)
-                }
+                let url =
+                    if let outputPath = json["path"] as? String {
+                        try screenRecorder.saveScreenshot(
+                            jpegData: image, to: URL(fileURLWithPath: outputPath))
+                    } else {
+                        try screenRecorder.saveScreenshot(jpegData: image)
+                    }
                 // Always include compact image for screenshot command, from the same capture
                 let compact = CGImageSourceCreateWithData(image as CFData, nil)
                     .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
@@ -220,9 +222,12 @@ class VPhoneHostAutomationServer {
 
             case "display.geometry":
                 var result: [String: Any] = [
-                    "configured_pixels": [screenWidth, screenHeight], "windowed": windowedView != nil,
+                    "configured_pixels": [screenWidth, screenHeight],
+                    "windowed": windowedView != nil,
                 ]
-                if let frame = await captureScreenImage() { result["capture_pixels"] = [frame.width, frame.height] }
+                if let frame = await captureScreenImage() {
+                    result["capture_pixels"] = [frame.width, frame.height]
+                }
                 if let view = windowedView { result["view"] = view.inputGeometryReport() }
                 if let geometry = try? await automationInputGeometry() {
                     let upright = geometry.screenshotSize
@@ -239,27 +244,32 @@ class VPhoneHostAutomationServer {
 
             case "swipe":
                 guard let x1 = json["x1"] as? Double, let y1 = json["y1"] as? Double,
-                      let x2 = json["x2"] as? Double, let y2 = json["y2"] as? Double
+                    let x2 = json["x2"] as? Double, let y2 = json["y2"] as? Double
                 else {
                     return Self.reply(ok: false, error: "swipe requires x1, y1, x2, y2")
                 }
-                try await swipe(x1: x1, y1: y1, x2: x2, y2: y2, durationMs: json["ms"] as? Int ?? 300)
+                try await swipe(
+                    x1: x1, y1: y1, x2: x2, y2: y2, durationMs: json["ms"] as? Int ?? 300)
 
             case "key":
                 guard let name = json["name"] as? String else {
                     return Self.reply(
                         ok: false,
-                        error: "key requires name (home/power/volup/voldown, or a keyboard key such as return or cmd+v)",
+                        error:
+                            "key requires name (home/power/volup/voldown, or a keyboard key such as return or cmd+v)",
                     )
                 }
                 try await pressKey(name)
 
             case "hostkey":
                 guard let keys = json["keys"] as? String else {
-                    return Self.reply(ok: false, error: "hostkey requires keys, such as ctrl+space, fn, esc or vk:0x66")
+                    return Self.reply(
+                        ok: false,
+                        error: "hostkey requires keys, such as ctrl+space, fn, esc or vk:0x66")
                 }
                 guard let view = windowedView else {
-                    return Self.reply(ok: false, error: "hostkey needs a VM window; this launch is headless")
+                    return Self.reply(
+                        ok: false, error: "hostkey needs a VM window; this launch is headless")
                 }
                 try await VPhoneHostKeyEvents.press(keys, in: view)
 
@@ -274,31 +284,40 @@ class VPhoneHostAutomationServer {
 
             case "rpc":
                 guard let method = json["method"] as? String, !method.isEmpty else {
-                    return Self.reply(ok: false, error: "rpc requires method (a vphoned method such as input.key)")
+                    return Self.reply(
+                        ok: false, error: "rpc requires method (a vphoned method such as input.key)"
+                    )
                 }
                 guard let params = (json["params"] ?? [String: Any]()) as? [String: Any] else {
                     return Self.reply(ok: false, error: "rpc params must be an object")
                 }
                 let result: [String: Any]
                 do {
-                    result = try await connectedControl().rpcAfterQueuedInput(method, params: params)
+                    result = try await connectedControl().rpcAfterQueuedInput(
+                        method, params: params)
                 } catch let failure as VPhoneGuestControl.GuestRPCFailure {
                     // `error` stays the message older clients read.
                     return Self.reply(ok: false, error: failure.message, guestError: failure.body)
                 }
                 let wantRPCScreen = json["screen"] as? Bool ?? false
-                let image = wantRPCScreen ? await settledCompactScreenshot(delayMs: screenDelay) : nil
+                let image =
+                    wantRPCScreen ? await settledCompactScreenshot(delayMs: screenDelay) : nil
                 return Self.reply(ok: true, image: image, result: result)
 
             case "push":
                 guard let local = json["local"] as? String, local.hasPrefix("/"),
-                      var path = json["path"] as? String, path.hasPrefix("/")
+                    var path = json["path"] as? String, path.hasPrefix("/")
                 else {
-                    return Self.reply(ok: false, error: "push requires local (an absolute host path) and path (an absolute guest path)")
+                    return Self.reply(
+                        ok: false,
+                        error:
+                            "push requires local (an absolute host path) and path (an absolute guest path)"
+                    )
                 }
                 var status = stat()
                 guard stat(local, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
-                    return Self.reply(ok: false, error: "push: \(local) is not a readable regular file")
+                    return Self.reply(
+                        ok: false, error: "push: \(local) is not a readable regular file")
                 }
                 if path.hasSuffix("/") {
                     path += (local as NSString).lastPathComponent
@@ -313,17 +332,24 @@ class VPhoneHostAutomationServer {
 
             case "pull":
                 guard let path = json["path"] as? String, path.hasPrefix("/"),
-                      let local = json["local"] as? String, local.hasPrefix("/")
+                    let local = json["local"] as? String, local.hasPrefix("/")
                 else {
-                    return Self.reply(ok: false, error: "pull requires path (an absolute guest path) and local (an absolute host path)")
+                    return Self.reply(
+                        ok: false,
+                        error:
+                            "pull requires path (an absolute guest path) and local (an absolute host path)"
+                    )
                 }
                 var destination = URL(fileURLWithPath: local)
                 var isDirectory: ObjCBool = false
-                if FileManager.default.fileExists(atPath: local, isDirectory: &isDirectory), isDirectory.boolValue {
+                if FileManager.default.fileExists(atPath: local, isDirectory: &isDirectory),
+                    isDirectory.boolValue
+                {
                     destination.appendPathComponent((path as NSString).lastPathComponent)
                 }
                 let size = try await connectedControl().pullFile(path, to: destination)
-                return Self.reply(ok: true, result: ["path": path, "local": destination.path, "size": size])
+                return Self.reply(
+                    ok: true, result: ["path": path, "local": destination.path, "size": size])
 
             case "network":
                 guard let virtualMachine else {
@@ -347,24 +373,27 @@ class VPhoneHostAutomationServer {
                         error: "memory.dump requires path (an absolute host path for a new folder)",
                     )
                 }
-                let machine = URL(fileURLWithPath: socketPath).deletingLastPathComponent().lastPathComponent
+                let machine = URL(fileURLWithPath: socketPath).deletingLastPathComponent()
+                    .lastPathComponent
                 let dump = try await VPhoneMemoryDump.save(
                     from: virtualMachine,
                     machineName: machine,
                     to: URL(fileURLWithPath: path).standardizedFileURL,
                 )
-                return Self.reply(ok: true, path: dump.folder.path, result: [
-                    "cores": dump.cores.map { core in
-                        [
-                            "name": core.name,
-                            "file": core.file.path,
-                            "bytes": core.bytes,
-                            "stored_bytes": core.storedBytes,
-                        ] as [String: Any]
-                    },
-                    "capture_seconds": VPhoneMemoryDump.tenths(dump.captureSeconds),
-                    "write_seconds": VPhoneMemoryDump.tenths(dump.writeSeconds),
-                ])
+                return Self.reply(
+                    ok: true, path: dump.folder.path,
+                    result: [
+                        "cores": dump.cores.map { core in
+                            [
+                                "name": core.name,
+                                "file": core.file.path,
+                                "bytes": core.bytes,
+                                "stored_bytes": core.storedBytes,
+                            ] as [String: Any]
+                        },
+                        "capture_seconds": VPhoneMemoryDump.tenths(dump.captureSeconds),
+                        "write_seconds": VPhoneMemoryDump.tenths(dump.writeSeconds),
+                    ])
 
             default:
                 return Self.reply(ok: false, error: "unknown command: \(type)")
@@ -390,14 +419,15 @@ class VPhoneHostAutomationServer {
 
     private func pressKey(_ name: String) async throws {
         let control = try connectedControl()
-        let hidKey: (page: UInt32, usage: UInt32)? = switch name {
-        case "home": (0x0C, 0x40)
-        case "power": (0x0C, 0x30)
-        case "side": (0x0C, 0x95) // An Apple Watch's side button.
-        case "volup": (0x0C, 0xE9)
-        case "voldown": (0x0C, 0xEA)
-        default: nil
-        }
+        let hidKey: (page: UInt32, usage: UInt32)? =
+            switch name {
+            case "home": (0x0C, 0x40)
+            case "power": (0x0C, 0x30)
+            case "side": (0x0C, 0x95)  // An Apple Watch's side button.
+            case "volup": (0x0C, 0xE9)
+            case "voldown": (0x0C, 0xEA)
+            default: nil
+            }
         if let hidKey {
             control.sendHIDPress(page: hidKey.page, usage: hidKey.usage)
         } else {
@@ -413,18 +443,22 @@ class VPhoneHostAutomationServer {
         let geometry = try await automationInputGeometry()
         let panelPoint = geometry.panelPoint(fromScreenshot: CGPoint(x: x, y: y))
         if let view = windowedView {
-            view.injectTap(pixelX: panelPoint.x, pixelY: panelPoint.y, screenWidth: Int(geometry.panel.width), screenHeight: Int(geometry.panel.height))
+            view.injectTap(
+                pixelX: panelPoint.x, pixelY: panelPoint.y, screenWidth: Int(geometry.panel.width),
+                screenHeight: Int(geometry.panel.height))
             return
         }
         let control = try touchControl()
-        let point = normalizedPoint(pixelX: panelPoint.x, pixelY: panelPoint.y, panel: geometry.panel)
+        let point = normalizedPoint(
+            pixelX: panelPoint.x, pixelY: panelPoint.y, panel: geometry.panel)
         control.sendTouch(phase: 0, x: point.x, y: point.y)
         try? await Task.sleep(for: .milliseconds(80))
         control.sendTouch(phase: 3, x: point.x, y: point.y)
     }
 
     /// Returns once the swipe has finished, in either mode.
-    private func swipe(x1: Double, y1: Double, x2: Double, y2: Double, durationMs: Int) async throws {
+    private func swipe(x1: Double, y1: Double, x2: Double, y2: Double, durationMs: Int) async throws
+    {
         let geometry = try await automationInputGeometry()
         let first = geometry.panelPoint(fromScreenshot: CGPoint(x: x1, y: y1))
         let last = geometry.panelPoint(fromScreenshot: CGPoint(x: x2, y: y2))
@@ -449,7 +483,7 @@ class VPhoneHostAutomationServer {
         let stepInterval = Double(durationMs) / Double(steps)
 
         control.sendTouch(phase: 0, x: start.x, y: start.y)
-        for i in 1 ... steps {
+        for i in 1...steps {
             try? await Task.sleep(for: .milliseconds(stepInterval))
             let t = Double(i) / Double(steps)
             let x = start.x + (end.x - start.x) * t
@@ -461,45 +495,90 @@ class VPhoneHostAutomationServer {
     /// Headless touches go through vphoned's `input.touch`.
     private func touchControl() throws -> VPhoneGuestControl {
         let control = try connectedControl()
-        guard control.guestCapabilities.contains("touch") else { throw HostControlError.guestTouchUnavailable }
+        guard control.guestCapabilities.contains("touch") else {
+            throw HostControlError.guestTouchUnavailable
+        }
         return control
     }
 
     private func automationInputGeometry() async throws -> VPhoneDisplayViewport {
         let view = windowedView
-        let panel = view?.recordingGraphicsDisplay?.sizeInPixels ?? CGSize(width: screenWidth, height: screenHeight)
-        guard panel.width > 0, panel.height > 0 else { throw HostControlError.inputGeometryUnavailable }
+        let panel =
+            view?.recordingGraphicsDisplay?.sizeInPixels
+            ?? CGSize(width: screenWidth, height: screenHeight)
+        guard panel.width > 0, panel.height > 0 else {
+            throw HostControlError.inputGeometryUnavailable
+        }
         if let control, control.isConnected,
-           let result = try? await control.rpcAfterQueuedInput("display.orientation"),
-           let degrees = (result["degrees"] as? NSNumber)?.intValue,
-           let orientation = VPhoneDisplayOrientation(degrees: degrees) {
+            let result = try? await control.rpcAfterQueuedInput("display.orientation"),
+            let degrees = (result["degrees"] as? NSNumber)?.intValue,
+            let orientation = VPhoneDisplayOrientation(degrees: degrees)
+        {
             return VPhoneDisplayViewport(panel: panel, active: panel, orientation: orientation)!
         }
         // A native VM view can still receive input while vphoned starts.
-        if let view { return VPhoneDisplayViewport(panel: panel, active: panel, orientation: view.displayedOrientation)! }
+        if let view {
+            return VPhoneDisplayViewport(
+                panel: panel, active: panel, orientation: view.displayedOrientation)!
+        }
         throw HostControlError.inputGeometryUnavailable
     }
 
+    /// Host capture needs no guest work and works with or without a VM window;
+    /// the guest screenshot stays the fallback for a display that has not
+    /// presented a frame yet.
+    private func hostScreenImage() async -> CGImage? {
+        if let view = windowedView {
+            return try? await screenRecorder.captureStillImage(from: view)
+        }
+        if let display = virtualMachine?.virtualMachine.graphicsDevices.first?.displays.first {
+            return try? await screenRecorder.captureStillImage(from: display)
+        }
+        return nil
+    }
+
+    private static func jpegData(_ image: CGImage, quality: CGFloat) -> Data? {
+        let data = NSMutableData()
+        guard
+            let destination = CGImageDestinationCreateWithData(
+                data, "public.jpeg" as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(
+            destination, image,
+            [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return data as Data
+    }
+
     private func automationScreenshot() async throws -> Data {
+        if let hostImage = await hostScreenImage(),
+            let jpeg = Self.jpegData(hostImage, quality: 0.85)
+        {
+            return jpeg
+        }
         let before = try await automationInputGeometry()
         let jpeg = try await connectedControl().screenshotJPEG()
         let after = try await automationInputGeometry()
         guard before == after else { throw HostControlError.inputGeometryUnavailable }
         guard before.active != before.panel else { return jpeg }
         guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
-              let full = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            let full = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else {
             throw HostControlError.inputGeometryUnavailable
         }
         let expected = before.orientation.displayedSize(panel: before.panel)
         guard full.width == Int(expected.width), full.height == Int(expected.height),
-              let cropped = full.cropping(to: before.screenshotCrop),
-              let result = NSBitmapImageRep(cgImage: cropped).representation(using: .jpeg, properties: [.compressionFactor: 1])
+            let cropped = full.cropping(to: before.screenshotCrop),
+            let result = NSBitmapImageRep(cgImage: cropped).representation(
+                using: .jpeg, properties: [.compressionFactor: 1])
         else { throw HostControlError.inputGeometryUnavailable }
         return result
     }
 
     /// Fixed-panel pixels to the 0...1 range `input.touch` takes.
-    private func normalizedPoint(pixelX: Double, pixelY: Double, panel: CGSize) -> (x: Double, y: Double) {
+    private func normalizedPoint(pixelX: Double, pixelY: Double, panel: CGSize) -> (
+        x: Double, y: Double
+    ) {
         (
             max(0, min(1, pixelX / Double(panel.width))),
             max(0, min(1, pixelY / Double(panel.height))),
@@ -525,15 +604,15 @@ class VPhoneHostAutomationServer {
 
         // Draw into an sRGB context; JPEG has no alpha, so none is kept
         guard let sRGB = CGColorSpace(name: CGColorSpace.sRGB),
-              let ctx = CGContext(
-                  data: nil,
-                  width: dstW,
-                  height: dstH,
-                  bitsPerComponent: 8,
-                  bytesPerRow: 0,
-                  space: sRGB,
-                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue,
-              )
+            let ctx = CGContext(
+                data: nil,
+                width: dstW,
+                height: dstH,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: sRGB,
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue,
+            )
         else { return nil }
 
         ctx.setShouldAntialias(true)
@@ -544,7 +623,8 @@ class VPhoneHostAutomationServer {
 
         // Encode as low-quality JPEG
         let data = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else {
+        guard let dest = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil)
+        else {
             return nil
         }
         let options: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.35]
@@ -554,21 +634,24 @@ class VPhoneHostAutomationServer {
         return (data as Data).base64EncodedString()
     }
 
-    /// The display capture with a window; the guest's own screenshot headless.
+    /// The display capture with a window; the VM's graphics display headless;
+    /// the guest's own screenshot only when neither exists.
     private func captureScreenImage() async -> CGImage? {
-        if let view = windowedView {
-            return try? await screenRecorder.captureStillImage(from: view)
+        if let hostImage = await hostScreenImage() {
+            return hostImage
         }
         guard let control, control.isConnected,
-              let jpeg = try? await control.screenshotJPEG(),
-              let source = CGImageSourceCreateWithData(jpeg as CFData, nil)
+            let jpeg = try? await control.screenshotJPEG(),
+            let source = CGImageSourceCreateWithData(jpeg as CFData, nil)
         else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
     // MARK: - Accept Loop
 
-    private nonisolated static func acceptLoop(listenFD: Int32, controller: VPhoneHostAutomationServer?) {
+    private nonisolated static func acceptLoop(
+        listenFD: Int32, controller: VPhoneHostAutomationServer?
+    ) {
         while true {
             let clientFD = accept(listenFD, nil, nil)
             guard clientFD >= 0 else {
@@ -583,10 +666,13 @@ class VPhoneHostAutomationServer {
                 continue
             }
             var timeout = timeval(tv_sec: 15, tv_usec: 0)
-            guard setsockopt(clientFD, SOL_SOCKET, SO_RCVTIMEO, &timeout,
-                             socklen_t(MemoryLayout<timeval>.size)) == 0,
-                setsockopt(clientFD, SOL_SOCKET, SO_SNDTIMEO, &timeout,
-                           socklen_t(MemoryLayout<timeval>.size)) == 0
+            guard
+                setsockopt(
+                    clientFD, SOL_SOCKET, SO_RCVTIMEO, &timeout,
+                    socklen_t(MemoryLayout<timeval>.size)) == 0,
+                setsockopt(
+                    clientFD, SOL_SOCKET, SO_SNDTIMEO, &timeout,
+                    socklen_t(MemoryLayout<timeval>.size)) == 0
             else {
                 close(clientFD)
                 continue
@@ -600,7 +686,9 @@ class VPhoneHostAutomationServer {
     /// Socket reads and writes block, so they stay on `clientQueue`; only the
     /// command itself runs on the main actor, where it awaits without
     /// holding a thread.
-    private nonisolated static func serveClient(_ fd: Int32, controller: VPhoneHostAutomationServer?) {
+    private nonisolated static func serveClient(
+        _ fd: Int32, controller: VPhoneHostAutomationServer?
+    ) {
         guard let (line, typedAhead) = readCommand(from: fd) else {
             close(fd)
             return
@@ -612,7 +700,8 @@ class VPhoneHostAutomationServer {
             return
         }
         Task { @MainActor in
-            let response = await controller?.respond(to: line)
+            let response =
+                await controller?.respond(to: line)
                 ?? reply(ok: false, error: "host control stopped")
             clientQueue.async {
                 write(response, to: fd)
@@ -640,10 +729,14 @@ class VPhoneHostAutomationServer {
         }
 
         if let nlRange = accumulated.firstIndex(of: 0x0A) {
-            guard let line = String(data: accumulated[..<nlRange], encoding: .utf8) else { return nil }
+            guard let line = String(data: accumulated[..<nlRange], encoding: .utf8) else {
+                return nil
+            }
             return (line, Data(accumulated[accumulated.index(after: nlRange)...]))
         }
-        guard !accumulated.isEmpty, let line = String(data: accumulated, encoding: .utf8) else { return nil }
+        guard !accumulated.isEmpty, let line = String(data: accumulated, encoding: .utf8) else {
+            return nil
+        }
         return (line, Data())
     }
 
@@ -653,8 +746,8 @@ class VPhoneHostAutomationServer {
     /// else, which the one-line protocol answers as it always has.
     private nonisolated static func shellRequest(in line: String) -> [String: Any]? {
         guard let data = line.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              json["t"] as? String == "shell"
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            json["t"] as? String == "shell"
         else { return nil }
         return json
     }
