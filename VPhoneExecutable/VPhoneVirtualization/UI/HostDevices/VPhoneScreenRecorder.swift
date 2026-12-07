@@ -1,5 +1,5 @@
-import AppKit
 import AVFoundation
+import AppKit
 import CoreVideo
 import ImageIO
 import Virtualization
@@ -24,7 +24,6 @@ class VPhoneScreenRecorder {
             }
         }
     }
-
 
     private var writer: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
@@ -137,11 +136,14 @@ class VPhoneScreenRecorder {
         do {
             if url.pathExtension.lowercased() == "png" {
                 guard let source = CGImageSourceCreateWithData(jpegData as CFData, nil),
-                      let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-                      let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil)
+                    let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                    let destination = CGImageDestinationCreateWithURL(
+                        url as CFURL, "public.png" as CFString, 1, nil)
                 else { throw CaptureError.encodingFailed }
                 CGImageDestinationAddImage(destination, image, nil)
-                guard CGImageDestinationFinalize(destination) else { throw CaptureError.encodingFailed }
+                guard CGImageDestinationFinalize(destination) else {
+                    throw CaptureError.encodingFailed
+                }
             } else {
                 try jpegData.write(to: url, options: .atomic)
             }
@@ -156,8 +158,8 @@ class VPhoneScreenRecorder {
 
     private func captureFrame() {
         guard let adaptor, let input = videoInput,
-              input.isReadyForMoreMediaData,
-              let graphicsDisplay
+            input.isReadyForMoreMediaData,
+            let graphicsDisplay
         else { return }
 
         captureGraphicsDisplayFrame(graphicsDisplay, adaptor: adaptor)
@@ -241,7 +243,7 @@ class VPhoneScreenRecorder {
 
     private func resolveCaptureSource(for view: NSView) throws -> VZGraphicsDisplay {
         guard let vmView = view as? VPhoneVirtualMachineView,
-              let graphicsDisplay = vmView.recordingGraphicsDisplay
+            let graphicsDisplay = vmView.recordingGraphicsDisplay
         else {
             throw CaptureError.captureFailed
         }
