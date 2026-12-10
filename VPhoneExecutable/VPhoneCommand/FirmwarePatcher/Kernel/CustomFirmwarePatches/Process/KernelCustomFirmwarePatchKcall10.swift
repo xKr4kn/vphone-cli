@@ -326,18 +326,24 @@ extension KernelCustomFirmwarePatcher {
         // Stage the callee's stack arguments: AAPCS passes arg9/arg10 at
         // [sp]/[sp+8]. Without this they alias the cave's saved x21/x22.
         code.append(0xA900_7FFF)  // stp xzr, xzr, [sp]
-        // Disable preemption: thread->machine.preemption_count at +0x1a0;
-        // lck_rw panics if a non-sleepable RW lock is taken with it at 0.
-        code.append(0xD538_D089)  // mrs x9, tpidr_el1
-        code.append(0xB941_A12A)  // ldr w10, [x9, #0x1a0]
-        code.append(0x1100_054A)  // add w10, w10, #1
-        code.append(0xB901_A12A)  // str w10, [x9, #0x1a0]
+        // Conditional preemption bump: bit 0 of the target word is a "no
+        // bump" flag.  vm_fault_internal refuses a non-zero preemption level
+        // (get_preemption_level() != 0 -> KERN_FAILURE) but takes the map
+        // lock, which asserts when taken at preemption 0 - so the caller
+        // chooses.  x22 = flag ^ 1 is the bump amount and survives the call.
+        code.append(0x9240_0216)  // and x22, x16, #1
+        code.append(0xD240_02D6)  // eor x22, x22, #1
+        code.append(0x927F_FA10)  // and x16, x16, #~1
+        code.append(0xD538_D08B)  // mrs x11, tpidr_el1
+        code.append(0xB941_A16A)  // ldr w10, [x11, #0x1a0]
+        code.append(0x0B16_014A)  // add w10, w10, w22
+        code.append(0xB901_A16A)  // str w10, [x11, #0x1a0]
         code.append(0xD63F_0200)  // blr x16
         // Re-enable preemption.
-        code.append(0xD538_D089)  // mrs x9, tpidr_el1
-        code.append(0xB941_A12A)  // ldr w10, [x9, #0x1a0]
-        code.append(0x5100_054A)  // sub w10, w10, #1
-        code.append(0xB901_A12A)  // str w10, [x9, #0x1a0]
+        code.append(0xD538_D08B)  // mrs x11, tpidr_el1
+        code.append(0xB941_A16A)  // ldr w10, [x11, #0x1a0]
+        code.append(0x4B16_014A)  // sub w10, w10, w22
+        code.append(0xB901_A16A)  // str w10, [x11, #0x1a0]
         code.append(0xF900_02A0)  // str x0, [x21]
         code.append(0x5280_0013)  // movz w19, #0
         code.append(0x2A13_03E0)  // mov w0, w19
