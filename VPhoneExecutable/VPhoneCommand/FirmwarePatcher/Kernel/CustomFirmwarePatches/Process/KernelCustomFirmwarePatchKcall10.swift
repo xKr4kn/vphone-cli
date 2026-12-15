@@ -349,6 +349,7 @@ extension KernelCustomFirmwarePatcher {
         code.append(0x2A13_03E0)  // mov w0, w19
 
         let exit = code.count
+        code.append(0x2A13_03E0)  // mov w0, w19 (null checks jump here with EINVAL)
         code.append(0xA941_5BF5)  // ldp x21, x22, [sp, #0x10]
         code.append(0xA942_53F3)  // ldp x19, x20, [sp, #0x20]
         code.append(0xA943_7BFD)  // ldp x29, x30, [sp, #0x30]

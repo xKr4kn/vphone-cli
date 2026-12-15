@@ -90,6 +90,7 @@
 			<string>devicetree-cfw-product_front_cam_offset</string>
 			<string>devicetree-cfw-product_iopm_node</string>
 			<string>devicetree-cfw-product_rear_cam_offset</string>
+			<string>devicetree-cfw-trusted_darwinos_env</string>
 			<string>devicetree-cfw-tv_app_architecture</string>
 			<string>devicetree-cfw-virtual_usb_driverkit</string>
 			<string>devicetree-cfw-watch_companion</string>

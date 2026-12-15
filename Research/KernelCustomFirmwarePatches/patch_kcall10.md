@@ -238,3 +238,12 @@ Cave disassembly summary:
 - load path: reads target from `[x20]`, args from `[x20+0x8 .. +0x38]`
 - call path: `blr x16` with `x0..x6` populated and `x7 = 0`
 - return path: `str x0, [x21]`, move status into `w0`, restore callee-saved registers, `retab`
+
+## EINVAL exit fix (2026-12-15)
+
+The three null-check `cbz` branches jumped directly to the epilogue, so a null
+target returned the low 32 bits of the proc pointer in `w0` instead of `EINVAL`
+(22). The exit label now emits `mov w0, w19` before the epilogue; the success
+and slide paths still set `w19 = 0` first. `KernelCustomFirmwarePatchKcall10Tests`
+builds a synthetic Mach-O with a 440-row sysent table and verifies all three
+`cbz` targets land on `mov w0, w19` before the epilogue.

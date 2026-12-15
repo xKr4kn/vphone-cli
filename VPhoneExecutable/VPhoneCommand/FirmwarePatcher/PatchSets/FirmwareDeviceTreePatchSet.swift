@@ -62,6 +62,11 @@ public enum FirmwareDeviceTreePatchSet {
                 "Island notch location",
                 "Places the sensor cutout so status bar layout matches the display.",
             ),
+            property(
+                "devicetree-cfw-trusted_darwinos_env",
+                "Trusted darwinOS environment gate",
+                "Zeros set-trusted-darwinos-env for standard guests so launchd is not denied by Restricted Execution Mode; trusted darwinOS restores keep it.",
+            ),
 
             // MARK: Device Identity
 

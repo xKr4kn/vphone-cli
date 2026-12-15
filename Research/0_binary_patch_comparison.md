@@ -7890,3 +7890,20 @@ starts the kernel, so `IM4PHandler` keeps them. Not known: whether a host before
 macOS 27.2 stops the same way. cloudOS 18.5 (22F76) and 18.6 (22G86) each
 match one site, 26.1 (23B85) and 26.4 (23E5207q) none; the other 18.x SPTMs
 were not read.
+
+## kcall10 EINVAL exits and trusted-darwinOS device-tree gate (2026-12-15)
+
+Two fixes from the vphone26 kcall10 run:
+
+- **kcall10 cave:** the three null-check `cbz` branches jumped to the epilogue,
+  leaving `w0` as the low 32 bits of the proc pointer instead of `EINVAL` (22).
+  The exit label now emits `mov w0, w19` before restoring registers. Regression
+  coverage: `KernelCustomFirmwarePatchKcall10Tests` builds a synthetic Mach-O
+  with a 440-row sysent table and checks all three `cbz` targets.
+- **Device tree:** `/osenvironments/trusted-darwinos-environment/set-trusted-darwinos-env`
+  asks iBoot to write `chosen/darwinos-security-environment = 6`; a standard
+  guest then rejects launchd with Restricted Execution Mode. The new
+  `devicetree-cfw-trusted_darwinos_env` patch zeros `value` unless the
+  trusted-darwinOS feature (`filesystem-exp-trusted_darwinos`) is enabled for
+  the restore. Declared in `FirmwareDeviceTreePatchSet`; `visionos.plist` blocks
+  it with the other non-vision device-tree patches.

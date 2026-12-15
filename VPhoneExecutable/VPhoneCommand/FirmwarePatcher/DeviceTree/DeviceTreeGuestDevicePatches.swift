@@ -70,6 +70,7 @@ extension DeviceTreePatcher {
     static let watchCompanionPatch = "devicetree-cfw-watch_companion"
     static let hapticsPatch = "devicetree-cfw-product_haptics_node"
     static let microphoneArrayPatch = "devicetree-cfw-product_audio_microphone_array"
+    static let trustedDarwinOSEnvPatch = "devicetree-cfw-trusted_darwinos_env"
 
     // MARK: - What Is Copied
 
@@ -160,7 +161,7 @@ extension DeviceTreePatcher {
 
         func value(_ node: DTNode, _ name: String) -> Data? {
             guard let property = node.properties.first(where: { $0.name == name }),
-                  property.flags & placeholderFlag == 0
+                property.flags & placeholderFlag == 0
             else { return nil }
             return property.value
         }
@@ -169,40 +170,52 @@ extension DeviceTreePatcher {
         // value rather than the virtual phone's architecture; this edit is TV
         // presentation only and must not change existing phone or pad output.
         if let idiom = value(sourceProduct, "artwork-device-idiom"),
-           ["tv", "home"].contains(String(decoding: idiom.prefix { $0 != 0 }, as: UTF8.self))
+            ["tv", "home"].contains(String(decoding: idiom.prefix { $0 != 0 }, as: UTF8.self))
         {
-            guard let architecture = value(sourceProduct, "app-macho-architecture"), !architecture.isEmpty else {
-                throw PatcherError.patchSiteNotFound("DeviceTree: the TV board's tree has no concrete app-macho-architecture")
+            guard let architecture = value(sourceProduct, "app-macho-architecture"),
+                !architecture.isEmpty
+            else {
+                throw PatcherError.patchSiteNotFound(
+                    "DeviceTree: the TV board's tree has no concrete app-macho-architecture")
             }
-            edits.append(GuestEdit(nodePath: product, property: "app-macho-architecture",
-                                   action: .set(architecture), patchID: tvAppArchitecturePatch))
+            edits.append(
+                GuestEdit(
+                    nodePath: product, property: "app-macho-architecture",
+                    action: .set(architecture), patchID: tvAppArchitecturePatch))
         }
 
         // HomeView's physical SPI touch controller is not present in the VM.
         // Keep USB touch and start driverkitd for its HID dext, as on watchOS.
         if let model = value(source, "model"),
-           ["HomeAccessory17,1", "HomeAccessory17,2"].contains(String(decoding: model.prefix { $0 != 0 }, as: UTF8.self)) {
-            edits.append(GuestEdit(nodePath: product, property: "supports-driverkit",
-                                   action: .set(Data([1, 0, 0, 0])), patchID: homeViewTouchPatch))
+            ["HomeAccessory17,1", "HomeAccessory17,2"].contains(
+                String(decoding: model.prefix { $0 != 0 }, as: UTF8.self))
+        {
+            edits.append(
+                GuestEdit(
+                    nodePath: product, property: "supports-driverkit",
+                    action: .set(Data([1, 0, 0, 0])), patchID: homeViewTouchPatch))
         }
 
         // B520's accessory identity is independent of its artwork idiom,
         // which is a syscfg placeholder rather than "tv". HomePod services
         // query these capabilities through MobileGestalt.
         if let model = value(source, "model"),
-           String(decoding: model.prefix { $0 != 0 }, as: UTF8.self) == "AudioAccessory5,1"
+            String(decoding: model.prefix { $0 != 0 }, as: UTF8.self) == "AudioAccessory5,1"
         {
             for name in ["horseman", "siri-hub", "app-macho-architecture"] {
-                let action: GuestEdit.Action = value(sourceProduct, name).map { .set($0) } ?? .remove
-                edits.append(GuestEdit(nodePath: product, property: name,
-                                       action: action, patchID: homePodProductPatch))
+                let action: GuestEdit.Action =
+                    value(sourceProduct, name).map { .set($0) } ?? .remove
+                edits.append(
+                    GuestEdit(
+                        nodePath: product, property: name,
+                        action: action, patchID: homePodProductPatch))
             }
             // Keep the VM product token. Audio uses VirtualAudio's local
             // ProductIDOverride; a donor token changes unrelated MG clients.
         }
 
         if let idiom = value(sourceProduct, "artwork-device-idiom"),
-           String(decoding: idiom.prefix { $0 != 0 }, as: UTF8.self) == "watch"
+            String(decoding: idiom.prefix { $0 != 0 }, as: UTF8.self) == "watch"
         {
             edits += watchEdits(product: product, value: { value(sourceProduct, $0) })
         }
@@ -210,36 +223,52 @@ extension DeviceTreePatcher {
         for (name, patchID) in copiedProductProperties {
 
             let action: GuestEdit.Action = value(sourceProduct, name).map { .set($0) } ?? .remove
-            edits.append(GuestEdit(nodePath: product, property: name, action: action, patchID: patchID))
+            edits.append(
+                GuestEdit(nodePath: product, property: name, action: action, patchID: patchID))
         }
         for name in iPhoneOnlyProductProperties {
             if let board = value(sourceProduct, name) {
-                edits.append(GuestEdit(nodePath: product, property: name, action: .set(board), patchID: iPadProductPatch))
+                edits.append(
+                    GuestEdit(
+                        nodePath: product, property: name, action: .set(board),
+                        patchID: iPadProductPatch))
             } else {
-                edits.append(GuestEdit(nodePath: product, property: name, action: .remove, patchID: iPadProductPatch))
+                edits.append(
+                    GuestEdit(
+                        nodePath: product, property: name, action: .remove,
+                        patchID: iPadProductPatch))
             }
         }
 
         // An iPad has no ring/silent switch; nor does a board whose tree lacks one.
         let sourceButtons = try? child(of: source, named: "buttons")
         if sourceButtons.flatMap({ value($0, "function-button_ringeren") }) == nil {
-            edits.append(GuestEdit(nodePath: ["device-tree", "buttons"], property: "function-button_ringeren",
-                                   action: .remove, patchID: iPadButtonsPatch))
+            edits.append(
+                GuestEdit(
+                    nodePath: ["device-tree", "buttons"], property: "function-button_ringeren",
+                    action: .remove, patchID: iPadButtonsPatch))
         }
 
         for name in copiedRootProperties {
             guard let board = value(source, name) else {
-                throw PatcherError.patchSiteNotFound("DeviceTree: the board's tree has no root \(name)")
+                throw PatcherError.patchSiteNotFound(
+                    "DeviceTree: the board's tree has no root \(name)")
             }
-            edits.append(GuestEdit(nodePath: ["device-tree"], property: name, action: .set(board), patchID: iPadIdentityPatch))
+            edits.append(
+                GuestEdit(
+                    nodePath: ["device-tree"], property: name, action: .set(board),
+                    patchID: iPadIdentityPatch))
         }
         guard let compatible = value(source, "compatible"),
-              let first = compatible.split(separator: 0, omittingEmptySubsequences: true).first
+            let first = compatible.split(separator: 0, omittingEmptySubsequences: true).first
         else {
-            throw PatcherError.patchSiteNotFound("DeviceTree: the board's tree has no root compatible")
+            throw PatcherError.patchSiteNotFound(
+                "DeviceTree: the board's tree has no root compatible")
         }
-        edits.append(GuestEdit(nodePath: ["device-tree"], property: "compatible",
-                               action: .set(Self.compatible(board: Data(first))), patchID: iPadIdentityPatch))
+        edits.append(
+            GuestEdit(
+                nodePath: ["device-tree"], property: "compatible",
+                action: .set(Self.compatible(board: Data(first))), patchID: iPadIdentityPatch))
         return edits
     }
 
@@ -247,7 +276,9 @@ extension DeviceTreePatcher {
 
     /// `/product` properties a watch's display is described by, beyond those
     /// every board copies.
-    static let watchDisplayProperties = ["artwork-display-gamut", "artwork-dynamic-displaymode", "framebuffer-identifier"]
+    static let watchDisplayProperties = [
+        "artwork-display-gamut", "artwork-dynamic-displaymode", "framebuffer-identifier",
+    ]
 
     /// The gestalt variant tags MobileGestalt reads in place of syscfg on the
     /// VM, and the board's `/product` property each stands for. vphone600's
@@ -267,7 +298,9 @@ extension DeviceTreePatcher {
         ("tag-waco", "watch-companion"),
     ]
 
-    static let watchVariantNode = ["device-tree", "product", "vphone600-gestalt-variants", "d47vm2025vre-variant"]
+    static let watchVariantNode = [
+        "device-tree", "product", "vphone600-gestalt-variants", "d47vm2025vre-variant",
+    ]
 
     /// The edits a watch board needs besides the common copy: its display
     /// properties, the variant tags, and `supports-driverkit`. The VM's touch
@@ -278,15 +311,22 @@ extension DeviceTreePatcher {
         var edits: [GuestEdit] = []
         for name in watchDisplayProperties {
             let action: GuestEdit.Action = value(name).map { .set($0) } ?? .remove
-            edits.append(GuestEdit(nodePath: product, property: name, action: action, patchID: watchPresentationPatch))
+            edits.append(
+                GuestEdit(
+                    nodePath: product, property: name, action: action,
+                    patchID: watchPresentationPatch))
         }
         let absent = Data(count: 4)
         for (tag, property) in watchVariantTags {
-            edits.append(GuestEdit(nodePath: watchVariantNode, property: tag,
-                                   action: .set(value(property) ?? absent), patchID: watchPresentationPatch))
+            edits.append(
+                GuestEdit(
+                    nodePath: watchVariantNode, property: tag,
+                    action: .set(value(property) ?? absent), patchID: watchPresentationPatch))
         }
-        edits.append(GuestEdit(nodePath: product, property: "supports-driverkit",
-                               action: .set(Data([1, 0, 0, 0])), patchID: watchDriverKitPatch))
+        edits.append(
+            GuestEdit(
+                nodePath: product, property: "supports-driverkit",
+                action: .set(Data([1, 0, 0, 0])), patchID: watchDriverKitPatch))
         return edits
     }
 
@@ -305,7 +345,9 @@ extension DeviceTreePatcher {
 
     private static func optionalChild(of node: DTNode, named name: String) -> DTNode? {
         node.children.first { child in
-            child.properties.contains { $0.name == "name" && $0.value.prefix(while: { $0 != 0 }) == Data(name.utf8) }
+            child.properties.contains {
+                $0.name == "name" && $0.value.prefix(while: { $0 != 0 }) == Data(name.utf8)
+            }
         }
     }
 
@@ -315,7 +357,8 @@ extension DeviceTreePatcher {
     /// property from /product. The research kernel's iOS value rejects a tvOS
     /// DDI's signed CLAS before APFS can mount it. Keep equality verification
     /// and supply the native HomePod class instead. See developer_disk_images.md.
-    static func presentHomePodCryptexClass(in root: DTNode) throws -> (before: Data?, after: Data)? {
+    static func presentHomePodCryptexClass(in root: DTNode) throws -> (before: Data?, after: Data)?
+    {
         try requireHomePodMini(root)
         let product = try child(of: root, named: "product")
         let values = product.properties.filter { $0.name == "cryptex1-product-class" }
@@ -327,12 +370,15 @@ extension DeviceTreePatcher {
         // TempPod's restored tree omits this property and the running kernel
         // reports the research iOS class. Supply the native class explicitly.
         guard let property = values.first else {
-            product.properties.append(DTProperty(name: "cryptex1-product-class", flags: 0, value: bytes, valueOffset: 0))
+            product.properties.append(
+                DTProperty(name: "cryptex1-product-class", flags: 0, value: bytes, valueOffset: 0))
             return (nil, bytes)
         }
         guard property.flags == 0, property.value.count == 4,
-              [UInt32(0xf2), UInt32(0xf4)].contains(property.value.loadLE(UInt32.self, at: 0)) else {
-            throw PatcherError.invalidFormat("HomePod cryptex class: expected one concrete iOS or tvOS uint32 product class")
+            [UInt32(0xf2), UInt32(0xf4)].contains(property.value.loadLE(UInt32.self, at: 0))
+        else {
+            throw PatcherError.invalidFormat(
+                "HomePod cryptex class: expected one concrete iOS or tvOS uint32 product class")
         }
         guard property.value.loadLE(UInt32.self, at: 0) != 0xf4 else { return nil }
         let before = property.value
@@ -349,7 +395,8 @@ extension DeviceTreePatcher {
         let payload: Data
         if let im4p = try? IM4P(data) {
             guard im4p.fourcc == "dtre", !im4p.isEncrypted else {
-                throw PatcherError.invalidFormat("HomePod audio product: expected an unencrypted dtre IM4P")
+                throw PatcherError.invalidFormat(
+                    "HomePod audio product: expected an unencrypted dtre IM4P")
             }
             payload = try im4p.payload()
         } else {
@@ -362,9 +409,10 @@ extension DeviceTreePatcher {
     private static func requireHomePodMini(_ root: DTNode) throws {
         let models = root.properties.filter { $0.name == "model" }
         guard models.count == 1, let model = models.first, model.flags == 0,
-              String(decoding: model.value.prefix { $0 != 0 }, as: UTF8.self) == "AudioAccessory5,1"
+            String(decoding: model.value.prefix { $0 != 0 }, as: UTF8.self) == "AudioAccessory5,1"
         else {
-            throw PatcherError.invalidFormat("HomePod audio product: expected the AudioAccessory5,1 board tree")
+            throw PatcherError.invalidFormat(
+                "HomePod audio product: expected the AudioAccessory5,1 board tree")
         }
     }
 
@@ -373,9 +421,10 @@ extension DeviceTreePatcher {
         let product = try child(of: source, named: "product")
         let properties = product.properties.filter { $0.name == "product-id" }
         guard properties.count == 1, let property = properties.first,
-              property.flags == 0, property.value.count == 20
+            property.flags == 0, property.value.count == 20
         else {
-            throw PatcherError.invalidFormat("HomePod audio product: donor product-id must be one concrete 20-byte value")
+            throw PatcherError.invalidFormat(
+                "HomePod audio product: donor product-id must be one concrete 20-byte value")
         }
         return property.value
     }
@@ -383,12 +432,15 @@ extension DeviceTreePatcher {
     /// Replace only the HomePod's audio product token. The Preboot repair uses
     /// this independently of the board-audio-node repair and keeps the VM's
     /// virtual audio hardware and unrelated product capabilities unchanged.
-    static func presentHomePodAudioProduct(in root: DTNode, from source: DTNode) throws -> (before: Data?, after: Data)? {
+    static func presentHomePodAudioProduct(in root: DTNode, from source: DTNode) throws -> (
+        before: Data?, after: Data
+    )? {
         try requireHomePodMini(root)
         let value = try homePodAudioProductID(from: source)
         let product = try child(of: root, named: "product")
         guard product.properties.filter({ $0.name == "product-id" }).count <= 1 else {
-            throw PatcherError.invalidFormat("HomePod audio product: installed product-id is duplicated")
+            throw PatcherError.invalidFormat(
+                "HomePod audio product: installed product-id is duplicated")
         }
         if let existing = product.properties.first(where: { $0.name == "product-id" }) {
             guard existing.value != value || existing.flags != 0 else { return nil }
@@ -397,7 +449,8 @@ extension DeviceTreePatcher {
             existing.flags = 0
             return (before, value)
         }
-        product.properties.append(DTProperty(name: "product-id", flags: 0, value: value, valueOffset: 0))
+        product.properties.append(
+            DTProperty(name: "product-id", flags: 0, value: value, valueOffset: 0))
         return (nil, value)
     }
 
@@ -412,7 +465,8 @@ extension DeviceTreePatcher {
         let payload: Data
         if let im4p = try? IM4P(data) {
             guard im4p.fourcc == "dtre", !im4p.isEncrypted else {
-                throw PatcherError.invalidFormat("Foldable product: expected an unencrypted dtre IM4P")
+                throw PatcherError.invalidFormat(
+                    "Foldable product: expected an unencrypted dtre IM4P")
             }
             payload = try im4p.payload()
         } else {
@@ -425,7 +479,7 @@ extension DeviceTreePatcher {
     static func foldableProductID(from source: DTNode) throws -> Data {
         let subtypes = rootSubtypes(of: source)
         guard subtypes.count == 1,
-              CustomFirmwarePostRestoreDeviceTree.foldableVMSubtypes.keys.contains(subtypes[0])
+            CustomFirmwarePostRestoreDeviceTree.foldableVMSubtypes.keys.contains(subtypes[0])
         else {
             throw PatcherError.invalidFormat(
                 "Foldable product: expected a foldable board tree, not \(subtypes.isEmpty ? "no sub-type" : subtypes.joined(separator: ", "))",
@@ -434,9 +488,10 @@ extension DeviceTreePatcher {
         let product = try child(of: source, named: "product")
         let properties = product.properties.filter { $0.name == "product-id" }
         guard properties.count == 1, let property = properties.first,
-              property.flags == 0, property.value.count == 20
+            property.flags == 0, property.value.count == 20
         else {
-            throw PatcherError.invalidFormat("Foldable product: donor product-id must be one concrete 20-byte value")
+            throw PatcherError.invalidFormat(
+                "Foldable product: donor product-id must be one concrete 20-byte value")
         }
         return property.value
     }
@@ -447,10 +502,12 @@ extension DeviceTreePatcher {
     /// foldable board's token never reaches another guest. A tree that
     /// already carries the token, or is not a foldable guest, comes back
     /// unchanged.
-    static func presentFoldableProductID(in root: DTNode, from source: DTNode) throws -> (before: Data?, after: Data)? {
+    static func presentFoldableProductID(in root: DTNode, from source: DTNode) throws -> (
+        before: Data?, after: Data
+    )? {
         let subtypes = rootSubtypes(of: root)
         guard subtypes.count == 1,
-              CustomFirmwarePostRestoreDeviceTree.foldableSubtypes.contains(subtypes[0])
+            CustomFirmwarePostRestoreDeviceTree.foldableSubtypes.contains(subtypes[0])
         else { return nil }
         let value = try foldableProductID(from: source)
         let product = try child(of: root, named: "product")
@@ -464,7 +521,8 @@ extension DeviceTreePatcher {
             existing.flags = 0
             return (before, value)
         }
-        product.properties.append(DTProperty(name: "product-id", flags: 0, value: value, valueOffset: 0))
+        product.properties.append(
+            DTProperty(name: "product-id", flags: 0, value: value, valueOffset: 0))
         return (nil, value)
     }
 
@@ -486,14 +544,15 @@ extension DeviceTreePatcher {
     static func presentFoldableDisplays(in root: DTNode, from source: DTNode) throws -> [Data] {
         let subtypes = rootSubtypes(of: root)
         guard subtypes.count == 1,
-              CustomFirmwarePostRestoreDeviceTree.foldableSubtypes.contains(subtypes[0])
+            CustomFirmwarePostRestoreDeviceTree.foldableSubtypes.contains(subtypes[0])
         else { return [] }
         func isPanel(_ node: DTNode) -> Bool {
             node.properties.contains { $0.name == "surface-type" }
         }
         let panels = try child(of: source, named: "product").children.filter(isPanel)
         guard panels.count >= 2 else {
-            throw PatcherError.invalidFormat("Foldable displays: the board's /product has \(panels.count) panel nodes, not two")
+            throw PatcherError.invalidFormat(
+                "Foldable displays: the board's /product has \(panels.count) panel nodes, not two")
         }
         let product = try child(of: root, named: "product")
         guard !product.children.contains(where: isPanel) else { return [] }
@@ -503,9 +562,11 @@ extension DeviceTreePatcher {
             let number = phandle
             let node = DTNode()
             node.properties = panel.properties.map { property in
-                let value = property.name == "AAPL,phandle"
+                let value =
+                    property.name == "AAPL,phandle"
                     ? withUnsafeBytes(of: number.littleEndian) { Data($0) } : property.value
-                return DTProperty(name: property.name, flags: property.flags, value: value, valueOffset: 0)
+                return DTProperty(
+                    name: property.name, flags: property.flags, value: value, valueOffset: 0)
             }
             return node
         }
@@ -551,15 +612,19 @@ extension DeviceTreePatcher {
 
         let copied = sourceAudio.properties.filter { $0.name != "AAPL,phandle" }
         func describe(_ properties: [DTProperty]) -> [String: (UInt16, Data)] {
-            Dictionary(properties.map { ($0.name, ($0.flags, $0.value)) }, uniquingKeysWith: { first, _ in first })
+            Dictionary(
+                properties.map { ($0.name, ($0.flags, $0.value)) },
+                uniquingKeysWith: { first, _ in first })
         }
         let existing = optionalChild(of: product, named: "audio")
         if let existing {
             let lhs = describe(existing.properties.filter { $0.name != "AAPL,phandle" })
             let rhs = describe(copied)
-            if lhs.count == rhs.count, lhs.allSatisfy({ name, entry in
-                rhs[name].map { $0.0 == entry.0 && $0.1 == entry.1 } ?? false
-            }) {
+            if lhs.count == rhs.count,
+                lhs.allSatisfy({ name, entry in
+                    rhs[name].map { $0.0 == entry.0 && $0.1 == entry.1 } ?? false
+                })
+            {
                 return nil
             }
         }
@@ -567,9 +632,10 @@ extension DeviceTreePatcher {
         let before = existing.map(serialize) ?? Data()
         let node = existing ?? DTNode()
         let phandle = node.properties.filter { $0.name == "AAPL,phandle" }
-        node.properties = copied.map {
-            DTProperty(name: $0.name, flags: $0.flags, value: $0.value, valueOffset: 0)
-        } + phandle
+        node.properties =
+            copied.map {
+                DTProperty(name: $0.name, flags: $0.flags, value: $0.value, valueOffset: 0)
+            } + phandle
         if existing == nil {
             product.children.append(node)
         }
@@ -629,7 +695,9 @@ extension DeviceTreePatcher {
         else { return [] }
         var removed: [(name: String, value: Data)] = []
         for name in microphoneArrayProperties {
-            guard let index = audio.properties.firstIndex(where: { $0.name == name }) else { continue }
+            guard let index = audio.properties.firstIndex(where: { $0.name == name }) else {
+                continue
+            }
             removed.append((name, audio.properties[index].value))
             audio.properties.remove(at: index)
         }
@@ -663,7 +731,8 @@ extension DeviceTreePatcher {
         "side-button-location", "volume-up-button-location", "volume-down-button-location",
         // Display and chrome.
         "artwork-scale-factor", "chrome-identifier", "compatible-device-fallback",
-        "display-corner-radius", "display-mirroring", "oled-display", "thin-bezel", "large-format-phone",
+        "display-corner-radius", "display-mirroring", "oled-display", "thin-bezel",
+        "large-format-phone",
         // UI and feature switches.
         "ui-pip", "ui-reachability", "ui-background-quality", "ui-weather-quality",
         "hme-in-arkit", "carplay-2", "location-reminders", "watch-companion",
@@ -726,30 +795,42 @@ extension DeviceTreePatcher {
             else { return }
             for name in names {
                 guard let value = board.properties.first(where: { $0.name == name }),
-                      value.flags & placeholderFlag == 0
+                    value.flags & placeholderFlag == 0
                 else { continue }
                 if let existing = target.properties.first(where: { $0.name == name }) {
                     guard existing.flags & placeholderFlag != 0 else { continue }
-                    changes.append(PhoneProductChange(path: "\(node)/\(name)", before: existing.value, after: value.value))
+                    changes.append(
+                        PhoneProductChange(
+                            path: "\(node)/\(name)", before: existing.value, after: value.value))
                     existing.flags = 0
                     existing.value = value.value
                 } else if add {
-                    target.properties.append(DTProperty(name: name, flags: 0, value: value.value, valueOffset: 0))
-                    changes.append(PhoneProductChange(path: "\(node)/\(name)", before: nil, after: value.value))
+                    target.properties.append(
+                        DTProperty(name: name, flags: 0, value: value.value, valueOffset: 0))
+                    changes.append(
+                        PhoneProductChange(path: "\(node)/\(name)", before: nil, after: value.value)
+                    )
                 }
             }
         }
         fill(iPhoneProductProperties, node: "product", add: false)
         fill(iPhoneAddedProductProperties, node: "product", add: true)
         fill(iPhoneButtonProperties, node: "buttons", add: false)
-        if let display = optionalChild(of: source, named: "arm-io").flatMap({ optionalChild(of: $0, named: "disp0") }),
-           display.properties.contains(where: { $0.name == "always-on-time" && $0.flags & placeholderFlag == 0 }),
-           let product = optionalChild(of: root, named: "product"),
-           !product.properties.contains(where: { $0.name == alwaysOnDisplayMarker })
+        if let display = optionalChild(of: source, named: "arm-io").flatMap({
+            optionalChild(of: $0, named: "disp0")
+        }),
+            display.properties.contains(where: {
+                $0.name == "always-on-time" && $0.flags & placeholderFlag == 0
+            }),
+            let product = optionalChild(of: root, named: "product"),
+            !product.properties.contains(where: { $0.name == alwaysOnDisplayMarker })
         {
             let value = Data([1, 0, 0, 0])
-            product.properties.append(DTProperty(name: alwaysOnDisplayMarker, flags: 0, value: value, valueOffset: 0))
-            changes.append(PhoneProductChange(path: "product/\(alwaysOnDisplayMarker)", before: nil, after: value))
+            product.properties.append(
+                DTProperty(name: alwaysOnDisplayMarker, flags: 0, value: value, valueOffset: 0))
+            changes.append(
+                PhoneProductChange(
+                    path: "product/\(alwaysOnDisplayMarker)", before: nil, after: value))
         }
         return changes
     }
@@ -787,18 +868,23 @@ extension DeviceTreePatcher {
             )
         }
         let source = try parsePayload(sourceTree)
-        if gateAllows(Self.iPadAudioPatch), let change = Self.presentBoardAudio(in: root, from: source) {
-            patches.append(PatchRecord(
-                patchID: Self.iPadAudioPatch,
-                component: component,
-                fileOffset: 0,
-                virtualAddress: nil,
-                originalBytes: change.before,
-                patchedBytes: change.after,
-                description: "Set /device-tree/product/audio as on \(device.productType)",
-            ))
+        if gateAllows(Self.iPadAudioPatch),
+            let change = Self.presentBoardAudio(in: root, from: source)
+        {
+            patches.append(
+                PatchRecord(
+                    patchID: Self.iPadAudioPatch,
+                    component: component,
+                    fileOffset: 0,
+                    virtualAddress: nil,
+                    originalBytes: change.before,
+                    patchedBytes: change.after,
+                    description: "Set /device-tree/product/audio as on \(device.productType)",
+                ))
             if verbose {
-                print("  =node  : /product/audio as on \(device.productType) (\(change.after.count)B)  [\(Self.iPadAudioPatch)]")
+                print(
+                    "  =node  : /product/audio as on \(device.productType) (\(change.after.count)B)  [\(Self.iPadAudioPatch)]"
+                )
             }
         }
         for edit in try Self.guestEdits(from: source) {
@@ -813,34 +899,39 @@ extension DeviceTreePatcher {
                 guard let index else { continue }
                 node.properties.remove(at: index)
                 after = nil
-            case let .set(value):
+            case .set(let value):
                 if let index {
                     let property = node.properties[index]
                     guard property.value != value || property.flags != 0 else { continue }
                     property.value = value
                     property.flags = 0
                 } else {
-                    node.properties.append(DTProperty(name: edit.property, flags: 0, value: value, valueOffset: 0))
+                    node.properties.append(
+                        DTProperty(name: edit.property, flags: 0, value: value, valueOffset: 0))
                 }
                 after = value
             }
 
             let path = (edit.nodePath + [edit.property]).joined(separator: "/")
-            let description = switch edit.action {
-            case .remove: "Remove \(path) (not on \(device.productType))"
-            case .set: "Set \(path) as on \(device.productType)"
-            }
-            patches.append(PatchRecord(
-                patchID: edit.patchID,
-                component: component,
-                fileOffset: 0,
-                virtualAddress: nil,
-                originalBytes: before,
-                patchedBytes: after ?? Data(),
-                description: description,
-            ))
+            let description =
+                switch edit.action {
+                case .remove: "Remove \(path) (not on \(device.productType))"
+                case .set: "Set \(path) as on \(device.productType)"
+                }
+            patches.append(
+                PatchRecord(
+                    patchID: edit.patchID,
+                    component: component,
+                    fileOffset: 0,
+                    virtualAddress: nil,
+                    originalBytes: before,
+                    patchedBytes: after ?? Data(),
+                    description: description,
+                ))
             if verbose {
-                print("  \(after == nil ? "-prop " : "=prop "): /\(path) \(before.hex) → \((after ?? Data()).hex)  [\(edit.patchID)]")
+                print(
+                    "  \(after == nil ? "-prop " : "=prop "): /\(path) \(before.hex) → \((after ?? Data()).hex)  [\(edit.patchID)]"
+                )
             }
         }
     }
@@ -848,18 +939,23 @@ extension DeviceTreePatcher {
     /// Applies `removeHaptics(from:)` to the parsed tree, whichever guest and
     /// role it is for, and records the removal.
     func applyHapticsRemoval(root: DTNode) {
-        guard gateAllows(Self.hapticsPatch), let removed = Self.removeHaptics(from: root) else { return }
-        patches.append(PatchRecord(
-            patchID: Self.hapticsPatch,
-            component: component,
-            fileOffset: 0,
-            virtualAddress: nil,
-            originalBytes: removed,
-            patchedBytes: Data(),
-            description: "Remove /device-tree/product/haptics, which no VM has the hardware for",
-        ))
+        guard gateAllows(Self.hapticsPatch), let removed = Self.removeHaptics(from: root) else {
+            return
+        }
+        patches.append(
+            PatchRecord(
+                patchID: Self.hapticsPatch,
+                component: component,
+                fileOffset: 0,
+                virtualAddress: nil,
+                originalBytes: removed,
+                patchedBytes: Data(),
+                description: "Remove /device-tree/product/haptics, which no VM has the hardware for",
+            ))
         if verbose {
-            print("  -node  : /product/haptics, no actuator or haptic server on a VM (\(removed.count)B)  [\(Self.hapticsPatch)]")
+            print(
+                "  -node  : /product/haptics, no actuator or haptic server on a VM (\(removed.count)B)  [\(Self.hapticsPatch)]"
+            )
         }
     }
 
@@ -872,21 +968,25 @@ extension DeviceTreePatcher {
     /// under the patch that otherwise sets it.
     func removeIslandNotchLocation(root: DTNode) throws {
         guard gateAllows(Self.islandNotchLocationPatch),
-              let product = Self.optionalChild(of: root, named: "product"),
-              let index = product.properties.firstIndex(where: { $0.name == "island-notch-location" })
+            let product = Self.optionalChild(of: root, named: "product"),
+            let index = product.properties.firstIndex(where: { $0.name == "island-notch-location" })
         else { return }
         let removed = product.properties.remove(at: index)
-        patches.append(PatchRecord(
-            patchID: Self.islandNotchLocationPatch,
-            component: component,
-            fileOffset: removed.valueOffset,
-            virtualAddress: nil,
-            originalBytes: removed.value,
-            patchedBytes: Data(),
-            description: "Remove the island notch location: \(device.productName) has no Dynamic Island",
-        ))
+        patches.append(
+            PatchRecord(
+                patchID: Self.islandNotchLocationPatch,
+                component: component,
+                fileOffset: removed.valueOffset,
+                virtualAddress: nil,
+                originalBytes: removed.value,
+                patchedBytes: Data(),
+                description:
+                    "Remove the island notch location: \(device.productName) has no Dynamic Island",
+            ))
         if verbose {
-            print("  -prop  : /product/island-notch-location, no Dynamic Island on \(device.productName)  [\(Self.islandNotchLocationPatch)]")
+            print(
+                "  -prop  : /product/island-notch-location, no Dynamic Island on \(device.productName)  [\(Self.islandNotchLocationPatch)]"
+            )
         }
     }
 
@@ -904,32 +1004,38 @@ extension DeviceTreePatcher {
         guard let product = optionalChild(of: root, named: "product") else { return nil }
         let value = Data([1, 0, 0, 0])
         if let existing = product.properties.first(where: { $0.name == "watch-companion" }) {
-            guard existing.flags & placeholderFlag != 0 || existing.value != value else { return nil }
+            guard existing.flags & placeholderFlag != 0 || existing.value != value else {
+                return nil
+            }
             let before = existing.value
             existing.flags = 0
             existing.value = value
             return (before, value)
         }
-        product.properties.append(DTProperty(name: "watch-companion", flags: 0, value: value, valueOffset: 0))
+        product.properties.append(
+            DTProperty(name: "watch-companion", flags: 0, value: value, valueOffset: 0))
         return (nil, value)
     }
 
     /// Applies `presentWatchCompanion(in:)` to an iPhone guest's tree.
     func applyWatchCompanion(root: DTNode) {
         guard device.family == .iPhone, gateAllows(Self.watchCompanionPatch),
-              let change = Self.presentWatchCompanion(in: root)
+            let change = Self.presentWatchCompanion(in: root)
         else { return }
-        patches.append(PatchRecord(
-            patchID: Self.watchCompanionPatch,
-            component: component,
-            fileOffset: 0,
-            virtualAddress: nil,
-            originalBytes: change.before ?? Data(),
-            patchedBytes: change.after,
-            description: "Set /device-tree/product/watch-companion = 1",
-        ))
+        patches.append(
+            PatchRecord(
+                patchID: Self.watchCompanionPatch,
+                component: component,
+                fileOffset: 0,
+                virtualAddress: nil,
+                originalBytes: change.before ?? Data(),
+                patchedBytes: change.after,
+                description: "Set /device-tree/product/watch-companion = 1",
+            ))
         if verbose {
-            print("  =prop  : /product/watch-companion = 1, the VM syscfg has no waco  [\(Self.watchCompanionPatch)]")
+            print(
+                "  =prop  : /product/watch-companion = 1, the VM syscfg has no waco  [\(Self.watchCompanionPatch)]"
+            )
         }
     }
 
@@ -938,18 +1044,65 @@ extension DeviceTreePatcher {
     func applyMicrophoneArrayRemoval(root: DTNode) {
         guard gateAllows(Self.microphoneArrayPatch) else { return }
         for (name, value) in Self.removeMicrophoneArrayClaims(from: root) {
-            patches.append(PatchRecord(
-                patchID: Self.microphoneArrayPatch,
-                component: component,
-                fileOffset: 0,
-                virtualAddress: nil,
-                originalBytes: value,
-                patchedBytes: Data(),
-                description: "Remove /device-tree/product/audio/\(name), which needs a microphone array no VM has",
-            ))
+            patches.append(
+                PatchRecord(
+                    patchID: Self.microphoneArrayPatch,
+                    component: component,
+                    fileOffset: 0,
+                    virtualAddress: nil,
+                    originalBytes: value,
+                    patchedBytes: Data(),
+                    description:
+                        "Remove /device-tree/product/audio/\(name), which needs a microphone array no VM has",
+                ))
             if verbose {
-                print("  -prop  : /product/audio/\(name) \(value.hex) → absent  [\(Self.microphoneArrayPatch)]")
+                print(
+                    "  -prop  : /product/audio/\(name) \(value.hex) → absent  [\(Self.microphoneArrayPatch)]"
+                )
             }
+        }
+    }
+
+    /// A standard guest must not inherit the trusted darwinOS REM environment:
+    /// `/osenvironments/trusted-darwinos-environment/set-trusted-darwinos-env`
+    /// asks iBoot to write `chosen/darwinos-security-environment = 6`, which
+    /// rejects a standard guest's launchd. Zero it unless the trusted-darwinOS
+    /// feature is explicitly enabled for the restore.
+    func applyTrustedDarwinOSEnv(root: DTNode) {
+        guard gateAllows(Self.trustedDarwinOSEnvPatch) else { return }
+        if !gate.isUnrestricted, gate.isEnabled(FirmwareRestoreImagePatchSet.trustedDarwinOS) {
+            return
+        }
+        let path = [
+            "device-tree", "osenvironments", "trusted-darwinos-environment",
+            "set-trusted-darwinos-env",
+        ]
+        guard let node = try? resolveNode(root, path: path),
+            let value = node.properties.first(where: { $0.name == "value" }),
+            value.value.count == 4
+        else { return }
+        let original = value.value
+        let patched = Data([0, 0, 0, 0])
+        guard original != patched else { return }
+        value.value = patched
+        patches.append(
+            PatchRecord(
+                patchID: Self.trustedDarwinOSEnvPatch,
+                component: component,
+                fileOffset: value.valueOffset,
+                virtualAddress: nil,
+                originalBytes: original,
+                patchedBytes: patched,
+                description: "Zero set-trusted-darwinos-env for a standard guest",
+            ))
+        if verbose {
+            print(String(
+                format: " 0x%06X: %@ -> %@  [%@]",
+                value.valueOffset,
+                original.hex,
+                patched.hex,
+                Self.trustedDarwinOSEnvPatch,
+            ))
         }
     }
 }

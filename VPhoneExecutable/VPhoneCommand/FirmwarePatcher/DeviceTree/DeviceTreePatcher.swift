@@ -131,7 +131,8 @@ public final class DeviceTreePatcher: BufferedPatcher {
         let payload: Data
         if let im4p = try? IM4P(data) {
             guard im4p.fourcc == "dtre", !im4p.isEncrypted else {
-                throw PatcherError.invalidFormat("HomePod display: expected an unencrypted dtre IM4P")
+                throw PatcherError.invalidFormat(
+                    "HomePod display: expected an unencrypted dtre IM4P")
             }
             payload = try im4p.payload()
         } else {
@@ -139,21 +140,25 @@ public final class DeviceTreePatcher: BufferedPatcher {
         }
         let parser = DeviceTreePatcher(data: payload, verbose: false)
         let root = try parser.parsePayload(payload)
-        let display = try parser.resolveNode(root, path: [
-            "device-tree", "arm-io", "dockchannel-rtp", "rtp-transport", "display",
-        ])
+        let display = try parser.resolveNode(
+            root,
+            path: [
+                "device-tree", "arm-io", "dockchannel-rtp", "rtp-transport", "display",
+            ])
         let names = ["MDXCoords", "MDYCoords", "MDRingCoords", "MDBitDepth", "MDHWVersion"]
         var properties: [String: Data] = [:]
         for name in names {
             let matches = display.properties.filter { $0.name == name }
             guard matches.count == 1, let property = matches.first, property.flags == 0 else {
-                throw PatcherError.invalidFormat("HomePod display: missing, duplicate or unresolved \(name)")
+                throw PatcherError.invalidFormat(
+                    "HomePod display: missing, duplicate or unresolved \(name)")
             }
             properties[name] = property.value
         }
         let geometry = try VPhoneHomePodDisplayGeometry(deviceTreeProperties: properties)
         guard geometry.bitDepth == 12, geometry.hardwareVersion == 3 else {
-            throw PatcherError.invalidFormat("HomePod display: unsupported MiniDisplay bit depth or hardware version")
+            throw PatcherError.invalidFormat(
+                "HomePod display: unsupported MiniDisplay bit depth or hardware version")
         }
         return properties
     }
@@ -168,7 +173,7 @@ public final class DeviceTreePatcher: BufferedPatcher {
     /// Decode a null-terminated C string from raw bytes.
     private static func decodeCString(_ data: Data) -> String {
         if let nullIndex = data.firstIndex(of: 0) {
-            let slice = data[data.startIndex ..< nullIndex]
+            let slice = data[data.startIndex..<nullIndex]
             return String(bytes: slice, encoding: .utf8) ?? ""
         }
         return String(bytes: data, encoding: .utf8) ?? ""
@@ -178,7 +183,8 @@ public final class DeviceTreePatcher: BufferedPatcher {
     /// Returns the parsed node and the offset past the end of the node.
     private func parseNode(_ blob: Data, offset: Int) throws -> (DTNode, Int) {
         guard offset + 8 <= blob.count else {
-            throw PatcherError.invalidFormat("DeviceTree: truncated node header at offset \(offset)")
+            throw PatcherError.invalidFormat(
+                "DeviceTree: truncated node header at offset \(offset)")
         }
 
         let nProps = blob.loadLE(UInt32.self, at: offset)
@@ -187,34 +193,40 @@ public final class DeviceTreePatcher: BufferedPatcher {
 
         let node = DTNode()
 
-        for _ in 0 ..< nProps {
+        for _ in 0..<nProps {
             guard pos + 36 <= blob.count else {
-                throw PatcherError.invalidFormat("DeviceTree: truncated property header at offset \(pos)")
+                throw PatcherError.invalidFormat(
+                    "DeviceTree: truncated property header at offset \(pos)")
             }
 
-            let nameData = blob[blob.startIndex.advanced(by: pos) ..< blob.startIndex.advanced(by: pos + 32)]
+            let nameData = blob[
+                blob.startIndex.advanced(by: pos)..<blob.startIndex.advanced(by: pos + 32)]
             let name = Self.decodeCString(Data(nameData))
             let length = Int(blob.loadLE(UInt16.self, at: pos + 32))
             let flags = blob.loadLE(UInt16.self, at: pos + 34)
             pos += 36
 
             guard pos + length <= blob.count else {
-                throw PatcherError.invalidFormat("DeviceTree: truncated property value '\(name)' at offset \(pos)")
+                throw PatcherError.invalidFormat(
+                    "DeviceTree: truncated property value '\(name)' at offset \(pos)")
             }
 
-            let value = Data(blob[blob.startIndex.advanced(by: pos) ..< blob.startIndex.advanced(by: pos + length)])
+            let value = Data(
+                blob[blob.startIndex.advanced(by: pos)..<blob.startIndex.advanced(by: pos + length)]
+            )
             let valueOffset = pos
             pos += Self.align4(length)
 
-            node.properties.append(DTProperty(
-                name: name,
-                flags: flags,
-                value: value,
-                valueOffset: valueOffset,
-            ))
+            node.properties.append(
+                DTProperty(
+                    name: name,
+                    flags: flags,
+                    value: value,
+                    valueOffset: valueOffset,
+                ))
         }
 
-        for _ in 0 ..< nChildren {
+        for _ in 0..<nChildren {
             let (child, nextPos) = try parseNode(blob, offset: pos)
             node.children.append(child)
             pos = nextPos
@@ -236,8 +248,11 @@ public final class DeviceTreePatcher: BufferedPatcher {
 
     private func serializeNode(_ node: DTNode) -> Data {
         var out = Data()
-        out.append(contentsOf: withUnsafeBytes(of: UInt32(node.properties.count).littleEndian) { Data($0) })
-        out.append(contentsOf: withUnsafeBytes(of: UInt32(node.children.count).littleEndian) { Data($0) })
+        out.append(
+            contentsOf: withUnsafeBytes(of: UInt32(node.properties.count).littleEndian) { Data($0) }
+        )
+        out.append(
+            contentsOf: withUnsafeBytes(of: UInt32(node.children.count).littleEndian) { Data($0) })
 
         for prop in node.properties {
             var name = Data(prop.name.utf8)
@@ -247,7 +262,8 @@ public final class DeviceTreePatcher: BufferedPatcher {
             name.append(contentsOf: [UInt8](repeating: 0, count: 32 - name.count))
             out.append(name)
 
-            out.append(contentsOf: withUnsafeBytes(of: UInt16(prop.length).littleEndian) { Data($0) })
+            out.append(
+                contentsOf: withUnsafeBytes(of: UInt16(prop.length).littleEndian) { Data($0) })
             out.append(contentsOf: withUnsafeBytes(of: prop.flags.littleEndian) { Data($0) })
             out.append(prop.value)
 
@@ -312,7 +328,7 @@ public final class DeviceTreePatcher: BufferedPatcher {
     /// Encode a string value with null termination, padded/truncated to a fixed length.
     private static func encodeFixedString(_ text: String, length: Int) -> Data {
         var raw = Data(text.utf8)
-        raw.append(0) // null terminator
+        raw.append(0)  // null terminator
         if raw.count > length {
             return Data(raw.prefix(length))
         }
@@ -382,18 +398,21 @@ public final class DeviceTreePatcher: BufferedPatcher {
         // the virtual board's presentation. Other devices retain their bytes.
         if presentsGuest, device == .iPhone14_6, gateAllows("devicetree-cfw-home_button_type") {
             guard let sourceTree else {
-                throw PatcherError.fileNotFound("DeviceTree: SE 3's board tree is needed for its Home button")
+                throw PatcherError.fileNotFound(
+                    "DeviceTree: SE 3's board tree is needed for its Home button")
             }
             let source = try parsePayload(sourceTree)
             let buttons = try resolveNode(source, path: ["device-tree", "buttons"])
             let home = try findProperty(buttons, name: "home-button-type")
             guard home.flags & Self.placeholderFlag == 0, home.value.count == 4 else {
-                throw PatcherError.invalidFormat("DeviceTree: SE 3 has no concrete 32-bit home-button-type")
+                throw PatcherError.invalidFormat(
+                    "DeviceTree: SE 3 has no concrete 32-bit home-button-type")
             }
             patchesToApply = patchesToApply.map { patch in
                 guard patch.patchID == "devicetree-cfw-home_button_type" else { return patch }
                 return PropertyPatch(
-                    nodePath: patch.nodePath, property: patch.property, length: patch.length, flags: 0,
+                    nodePath: patch.nodePath, property: patch.property, length: patch.length,
+                    flags: 0,
                     value: .bytes(home.value), patchID: patch.patchID,
                     description: "Set Home button type from \(device.productName)'s board",
                 )
@@ -409,9 +428,11 @@ public final class DeviceTreePatcher: BufferedPatcher {
                     return nil
                 case "devicetree-cfw-artwork_device_subtype":
                     return PropertyPatch(
-                        nodePath: patch.nodePath, property: patch.property, length: patch.length, flags: patch.flags,
+                        nodePath: patch.nodePath, property: patch.property, length: patch.length,
+                        flags: patch.flags,
                         value: .integer(UInt64(subtype)), patchID: patch.patchID,
-                        description: "Set artwork device subtype to \(subtype) (\(device.productName))",
+                        description:
+                            "Set artwork device subtype to \(subtype) (\(device.productName))",
                     )
                 default:
                     return patch
@@ -430,14 +451,15 @@ public final class DeviceTreePatcher: BufferedPatcher {
 
             let originalBytes = Data(prop.value.prefix(patch.length))
 
-            let newValue: Data = switch patch.value {
-            case let .string(s):
-                Self.encodeFixedString(s, length: patch.length)
-            case let .integer(v):
-                try Self.encodeInteger(v, length: patch.length)
-            case let .bytes(d):
-                Self.encodeFixedBytes(d, length: patch.length)
-            }
+            let newValue: Data =
+                switch patch.value {
+                case .string(let s):
+                    Self.encodeFixedString(s, length: patch.length)
+                case .integer(let v):
+                    try Self.encodeInteger(v, length: patch.length)
+                case .bytes(let d):
+                    Self.encodeFixedBytes(d, length: patch.length)
+                }
 
             prop.flags = patch.flags
             prop.value = newValue
@@ -454,13 +476,14 @@ public final class DeviceTreePatcher: BufferedPatcher {
             patches.append(record)
 
             if verbose {
-                print(String(
-                    format: "  0x%06X: %@ → %@  [%@]",
-                    prop.valueOffset,
-                    originalBytes.hex,
-                    newValue.hex,
-                    patch.patchID,
-                ))
+                print(
+                    String(
+                        format: "  0x%06X: %@ → %@  [%@]",
+                        prop.valueOffset,
+                        originalBytes.hex,
+                        newValue.hex,
+                        patch.patchID,
+                    ))
             }
         }
 
@@ -481,6 +504,8 @@ public final class DeviceTreePatcher: BufferedPatcher {
         applyHapticsRemoval(root: root)
         // Nor the microphone array its audio node answers for.
         applyMicrophoneArrayRemoval(root: root)
+        // Standard guests must not inherit the trusted darwinOS REM overlay.
+        applyTrustedDarwinOSEnv(root: root)
     }
 
     /// Property patches that describe the virtual board rather than a phone,
@@ -505,7 +530,9 @@ public final class DeviceTreePatcher: BufferedPatcher {
         for existing in parent.children {
             if nodeName(existing) == patch.nodeName {
                 if verbose {
-                    print("  -      : /\(patch.parentPath.joined(separator: "/"))/\(patch.nodeName) already present, skipping  [\(patch.patchID)]")
+                    print(
+                        "  -      : /\(patch.parentPath.joined(separator: "/"))/\(patch.nodeName) already present, skipping  [\(patch.patchID)]"
+                    )
                 }
                 return
             }
@@ -515,29 +542,33 @@ public final class DeviceTreePatcher: BufferedPatcher {
 
         // The `name` property is mandatory and matches the conventional
         // shape of every other DT node — fixed length = strlen(name)+1.
-        let nameValue = Self.encodeFixedString(patch.nodeName, length: patch.nodeName.utf8.count + 1)
-        newNode.properties.append(DTProperty(
-            name: "name",
-            flags: 0,
-            value: nameValue,
-            valueOffset: 0,
-        ))
-
-        for spec in patch.properties {
-            let value: Data = switch spec.value {
-            case let .string(s):
-                Self.encodeFixedString(s, length: spec.length)
-            case let .integer(v):
-                try Self.encodeInteger(v, length: spec.length)
-            case let .bytes(d):
-                Self.encodeFixedBytes(d, length: spec.length)
-            }
-            newNode.properties.append(DTProperty(
-                name: spec.name,
-                flags: spec.flags,
-                value: value,
+        let nameValue = Self.encodeFixedString(
+            patch.nodeName, length: patch.nodeName.utf8.count + 1)
+        newNode.properties.append(
+            DTProperty(
+                name: "name",
+                flags: 0,
+                value: nameValue,
                 valueOffset: 0,
             ))
+
+        for spec in patch.properties {
+            let value: Data =
+                switch spec.value {
+                case .string(let s):
+                    Self.encodeFixedString(s, length: spec.length)
+                case .integer(let v):
+                    try Self.encodeInteger(v, length: spec.length)
+                case .bytes(let d):
+                    Self.encodeFixedBytes(d, length: spec.length)
+                }
+            newNode.properties.append(
+                DTProperty(
+                    name: spec.name,
+                    flags: spec.flags,
+                    value: value,
+                    valueOffset: 0,
+                ))
         }
 
         parent.children.append(newNode)
@@ -547,18 +578,21 @@ public final class DeviceTreePatcher: BufferedPatcher {
         // payload is what actually lands on disk (apply() prefers
         // `rebuiltData` over per-record byte writes).
         let serialized = serializeNode(newNode)
-        patches.append(PatchRecord(
-            patchID: patch.patchID,
-            component: component,
-            fileOffset: 0,
-            virtualAddress: nil,
-            originalBytes: Data(),
-            patchedBytes: serialized,
-            description: patch.description,
-        ))
+        patches.append(
+            PatchRecord(
+                patchID: patch.patchID,
+                component: component,
+                fileOffset: 0,
+                virtualAddress: nil,
+                originalBytes: Data(),
+                patchedBytes: serialized,
+                description: patch.description,
+            ))
 
         if verbose {
-            print("  +node  : /\(patch.parentPath.joined(separator: "/"))/\(patch.nodeName)  (\(newNode.properties.count) props, \(serialized.count)B)  [\(patch.patchID)]")
+            print(
+                "  +node  : /\(patch.parentPath.joined(separator: "/"))/\(patch.nodeName)  (\(newNode.properties.count) props, \(serialized.count)B)  [\(patch.patchID)]"
+            )
         }
     }
 }
